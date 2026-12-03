@@ -3,17 +3,28 @@ import { supabase, admin, Profile, Item, ITEM_COLS, money } from './supabase'
 import { WishCard, Banner, toneFor, StoreGroups, SearchBox, matches, byRank, groupRank, wishTag } from './ui'
 import { Check, ChevronLeft, Gift, Sparkle, Star, Trash } from './Icons'
 
-type Kid = { id: string; display_name: string }
+export type Kid = { id: string; display_name: string }
+
+// Lists the owner (Mom) has shared with me: [{ id, display_name }]
+export async function loadSharedLists(me: Profile): Promise<Kid[]> {
+  const { data: acc } = await supabase.from('list_access').select('owner_id').eq('viewer_id', me.id)
+  const ids = (acc || []).map((a: any) => a.owner_id)
+  if (!ids.length) return []
+  const { data } = await supabase.from('profiles').select('id, display_name').in('id', ids)
+  return (data as Kid[]) || []
+}
 
 // Shared lists for parents and gift buyers. Kids never see purchase status (the database blocks it too).
 // Home shows the nutcracker with a button per kid; each kid's page has the progress bar and a "Still needed" filter.
-export default function Lists({ me, isOwner = false }: { me: Profile; isOwner?: boolean }) {
+// only: show just these shared lists (a kid viewing Mom's list), with no home screen
+export default function Lists({ me, isOwner = false, only }: { me: Profile; isOwner?: boolean; only?: Kid[] }) {
   const [kids, setKids] = useState<Kid[]>([])
+  const [shared, setShared] = useState<Kid[]>([])
   const [items, setItems] = useState<Item[] | null>(null)
   const [bought, setBought] = useState<Record<string, boolean>>({})
   const [buyer, setBuyer] = useState<Record<string, string | null>>({})   // item id -> profile id of who bought it
   const [names, setNames] = useState<Record<string, string>>({})          // owner only: profile id -> name
-  const [kidId, setKidId] = useState<string | null>(null)
+  const [kidId, setKidId] = useState<string | null>(only?.[0]?.id ?? null)
   const [view, setView] = useState<'needed' | 'bought'>('needed')
   const [q, setQ] = useState('')
   const [err, setErr] = useState('')
@@ -21,14 +32,16 @@ export default function Lists({ me, isOwner = false }: { me: Profile; isOwner?: 
   const timer = useRef<number>()
 
   async function load() {
-    const [k, i, s] = await Promise.all([
-      supabase.from('profiles').select('id, display_name').eq('family_id', me.family_id).eq('role', 'child').order('created_at'),
+    const [k, i, s, sh] = await Promise.all([
+      only ? Promise.resolve({ data: [], error: null }) : supabase.from('profiles').select('id, display_name').eq('family_id', me.family_id).eq('role', 'child').order('created_at'),
       supabase.from('wish_list_items').select(ITEM_COLS).eq('family_id', me.family_id).order('created_at', { ascending: false }),
       supabase.from('purchase_status').select('item_id, status, purchased_by').eq('family_id', me.family_id),
+      only ? Promise.resolve(only) : loadSharedLists(me),
     ])
     if (k.error || i.error || s.error) setErr('Could not load the lists. Check your connection and try again.')
     else setErr('')
     setKids((k.data as Kid[]) || [])
+    setShared(sh)
     setItems((i.data as Item[]) || [])
     setBought(Object.fromEntries((s.data || []).map((r: any) => [r.item_id, r.status === 'purchased'])))
     setBuyer(Object.fromEntries((s.data || []).map((r: any) => [r.item_id, r.purchased_by ?? null])))
@@ -88,7 +101,7 @@ export default function Lists({ me, isOwner = false }: { me: Profile; isOwner?: 
 
   // Owner only: take a wish off a kid's list
   async function removeWish(i: Item) {
-    const who = kids.find((k) => k.id === i.child_id)?.display_name ?? 'their'
+    const who = lists.find((k) => k.id === i.child_id)?.display_name ?? 'their'
     if (!confirm(`Remove "${i.name}" from ${who}'s list? It will be gone for everyone, including ${who}.`)) return
     setBusy(i.id); setErr('')
     try { await admin({ action: 'delete_item', item_id: i.id }); setItems((list) => (list ?? []).filter((x) => x.id !== i.id)) }
@@ -99,7 +112,9 @@ export default function Lists({ me, isOwner = false }: { me: Profile; isOwner?: 
     ? <button className="pill ghost danger" disabled={busy === i.id} onClick={() => removeWish(i)} aria-label={`Remove ${i.name} from the list`}><Trash size={16} /> Remove</button>
     : null
 
-  const kidIndex = useMemo(() => Object.fromEntries(kids.map((k, n) => [k.id, n])), [kids])
+  // Kids' lists, then any list Mom shared with me
+  const lists = useMemo(() => [...kids, ...shared.filter((x) => !kids.some((k) => k.id === x.id))], [kids, shared])
+  const kidIndex = useMemo(() => Object.fromEntries(lists.map((k, n) => [k.id, n])), [lists])
   const all = items ?? []
   const stillNeeded = (id: string) => all.filter((i) => i.child_id === id && !bought[i.id]).length
 
@@ -111,7 +126,7 @@ export default function Lists({ me, isOwner = false }: { me: Profile; isOwner?: 
         <section className="home-panel" aria-label="Choose a wish list">
           <h1>Whose list?</h1>
           <div className="kid-picks">
-            {kids.map((k) => {
+            {lists.map((k) => {
               const n = stillNeeded(k.id)
               return (
                 <button key={k.id} className={`kid-pick ${toneFor(kidIndex[k.id] ?? 0)}`} onClick={() => { setView('needed'); setQ(''); setKidId(k.id) }}>
@@ -123,7 +138,7 @@ export default function Lists({ me, isOwner = false }: { me: Profile; isOwner?: 
                 </button>
               )
             })}
-            {items !== null && kids.length === 0 && <p className="muted">No kids on the list yet.</p>}
+            {items !== null && lists.length === 0 && <p className="muted">No kids on the list yet.</p>}
           </div>
         </section>
       </>
@@ -131,7 +146,7 @@ export default function Lists({ me, isOwner = false }: { me: Profile; isOwner?: 
   }
 
   // ---------- One kid's list ----------
-  const kid = kids.find((k) => k.id === kidId)
+  const kid = lists.find((k) => k.id === kidId)
   const mine = all.filter((i) => i.child_id === kidId)
   const needed = mine.filter((i) => !bought[i.id] && matches(i, q)).sort(byRank)
   const neededAll = mine.filter((i) => !bought[i.id]).length
@@ -149,7 +164,7 @@ export default function Lists({ me, isOwner = false }: { me: Profile; isOwner?: 
 
   return (
     <>
-      <button className="back" onClick={() => setKidId(null)}><ChevronLeft size={18} /> All lists</button>
+      {!only && <button className="back" onClick={() => setKidId(null)}><ChevronLeft size={18} /> All lists</button>}
       <section className="kid-head">
         <div className="avatar small" aria-hidden="true">{kid?.display_name.slice(0, 1).toUpperCase()}</div>
         <div className="kid-head-main">

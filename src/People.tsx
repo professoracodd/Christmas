@@ -3,7 +3,7 @@ import { admin, personalLink, TITLE, Profile } from './supabase'
 import { Banner } from './ui'
 import { Copy, Message, Refresh, Trash, Users } from './Icons'
 
-type Person = { id: string; name: string; role: string; token: string | null }
+export type Person = { id: string; name: string; role: string; token: string | null }
 const ROLE = { parent: 'Parent', gift_buyer: 'Gift buyer', child: 'Kid' } as Record<string, string>
 
 // Opens the phone's text messages with the message already filled in

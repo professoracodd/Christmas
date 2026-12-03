@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, FormEvent, ReactNode } from 'react'
 import { supabase, admin, startSession, configured, daysToChristmas, TITLE, Profile, BASE, asset } from './supabase'
 import Child from './Child'
-import Lists from './Lists'
+import Lists, { loadSharedLists, Kid } from './Lists'
 import People, { useIsOwner } from './People'
 import { Banner } from './ui'
-import { HelpIcon, List, Logout, SoundIcon, Users } from './Icons'
+import { Gift, HelpIcon, List, Logout, SoundIcon, Users } from './Icons'
 
 type Mode = 'home' | 'setup' | 'owner'
 const ROLE_LABEL: Record<string, string> = { parent: 'Parent', gift_buyer: 'Gift buyer', child: 'Wish maker' }
@@ -155,7 +155,7 @@ function Help({ profile, welcome, onDone }: { profile: Profile; welcome: boolean
   )
 }
 
-type Tab = 'lists' | 'people' | 'help'
+type Tab = 'lists' | 'mine' | 'shared' | 'people' | 'help'
 
 function Home({ profile }: { profile: Profile }) {
   // Shoppers (gift buyers) see the tour automatically the first time only
@@ -166,9 +166,14 @@ function Home({ profile }: { profile: Profile }) {
   const [navTap, setNavTap] = useState(0) // tapping the current tab again resets it (e.g. back to the lists home)
   // Only parents ask for the people list; the backend decides which parent is the owner
   const owner = useIsOwner(profile.role === 'parent')
+  // Kids get a tab for a list Mom shared with them (adults see it on the Wish Lists home instead)
+  const [shared, setShared] = useState<Kid[]>([])
+  useEffect(() => { if (profile.role === 'child') loadSharedLists(profile).then(setShared) }, [])
   const days = daysToChristmas()
   const tabs: { id: Tab; label: string; icon: ReactNode }[] = [
     { id: 'lists', label: profile.role === 'child' ? 'My List' : 'Wish Lists', icon: <List size={24} /> },
+    ...(owner.people ? [{ id: 'mine' as Tab, label: 'My List', icon: <Gift size={24} /> }] : []),
+    ...(shared.length ? [{ id: 'shared' as Tab, label: `${shared[0].display_name}'s List`, icon: <Gift size={24} /> }] : []),
     ...(owner.people ? [{ id: 'people' as Tab, label: 'People', icon: <Users size={24} /> }] : []),
     { id: 'help', label: 'Help', icon: <HelpIcon size={24} /> },
   ]
@@ -193,6 +198,8 @@ function Home({ profile }: { profile: Profile }) {
       </header>
       <main className="content">
         {tab === 'lists' && (profile.role === 'child' ? <Child key={navTap} me={profile} /> : <Lists key={navTap} me={profile} isOwner={!!owner.people} />)}
+        {tab === 'mine' && owner.people && <Child key={navTap} me={profile} people={owner.people} />}
+        {tab === 'shared' && shared.length > 0 && <Lists key={navTap} me={profile} only={shared} />}
         {tab === 'people' && owner.people && <People me={profile} people={owner.people} reload={owner.reload} />}
         {tab === 'help' && <Help profile={profile} welcome={welcome} onDone={() => setTab('lists')} />}
       </main>

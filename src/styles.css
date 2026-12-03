@@ -332,3 +332,16 @@ body.home-view .shell::after { background: url('/bg.jpg') center calc(70px + env
 @keyframes mustShine { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .must-btn.on, .tag.must { animation: none; box-shadow: 0 0 0 2px #ffd36b, 0 0 14px 4px rgba(244, 143, 177, .5); } }
 .tag.must .cece-trio img + img { margin-left: -5px; }
+
+/* Mom's list: who can see it */
+.share-panel { margin: 0 0 14px; padding: 4px; border-radius: 22px; background: rgba(255, 255, 255, .92); box-shadow: 0 6px 18px rgba(80, 30, 50, .10); }
+.share-head { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.share-head span:not(.share-edit) { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.share-head small { color: var(--ink-soft); font-size: 13px; }
+.share-edit { font-weight: 700; color: var(--primary); font-size: 14px; }
+.share-panel > p { margin: 0 12px 10px; }
+.share-people { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 10px 12px; }
+.share-person { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border: 0; border-radius: 999px; background: var(--surface-low); color: var(--ink-soft); font: inherit; font-weight: 700; cursor: pointer; }
+.share-person.on { background: var(--mint); color: var(--mint-ink); }
+.share-check { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--white); box-shadow: inset 0 0 0 2px var(--outline-soft); }
+.share-person.on .share-check { box-shadow: none; }

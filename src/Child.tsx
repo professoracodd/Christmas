@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, FormEvent } from 'react'
 import { supabase, Profile, Item, ITEM_COLS, siteName, BASE } from './supabase'
 import { findPicture, uploadPhoto, isUploadedPhoto } from './pictures'
 import { Sheet, WishCard, WishImage, Banner, StoreGroups, SearchBox, CeCeTrio, matches, byRank, groupRank, wishTag } from './ui'
-import { Camera, Close, LinkOut, Pencil, Plus, Trash, Sparkle, Star } from './Icons'
+import { Camera, Check, Close, LinkOut, Pencil, Plus, Trash, Sparkle, Users } from './Icons'
+import type { Person } from './People'
 
 // photo: the picture is one the kid uploaded (kept even without a link)
 const blank = { notes: '', price: '', url: '', image_url: '', link_title: '', link_site: '', photo: false }
@@ -29,7 +30,10 @@ function joinNotes(i: Item) {
 }
 type Form = typeof blank
 
-export default function Child({ me }: { me: Profile }) {
+// people: passed for the owner (Mom). Her list then gets a "Who can see your list" panel,
+// and only the people she picks can see it; everyone else only sees the kids' lists.
+export default function Child({ me, people }: { me: Profile; people?: Person[] | null }) {
+  const owner = !!people
   const [items, setItems] = useState<Item[] | null>(null)
   const [form, setForm] = useState<Form>(blank)
   const [editing, setEditing] = useState<string | 'new' | null>(null)
@@ -60,6 +64,28 @@ export default function Child({ me }: { me: Profile }) {
   }
   const [q, setQ] = useState('')
   useEffect(() => { load() }, [])
+
+  // Owner only: who may see this list
+  const [viewers, setViewers] = useState<Set<string>>(new Set())
+  const [shareBusy, setShareBusy] = useState<string | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
+  useEffect(() => {
+    if (!owner) return
+    supabase.from('list_access').select('viewer_id').eq('owner_id', me.id)
+      .then(({ data }) => setViewers(new Set((data || []).map((r: any) => r.viewer_id))))
+  }, [owner])
+  async function toggleViewer(p: Person) {
+    const on = viewers.has(p.id)
+    setShareBusy(p.id); setErr('')
+    const { error } = on
+      ? await supabase.from('list_access').delete().eq('owner_id', me.id).eq('viewer_id', p.id)
+      : await supabase.from('list_access').insert({ owner_id: me.id, viewer_id: p.id, family_id: me.family_id })
+    if (error) setErr('Could not change who sees your list. Please try again.')
+    else setViewers((v) => { const n = new Set(v); on ? n.delete(p.id) : n.add(p.id); return n })
+    setShareBusy(null)
+  }
+  const others = (people ?? []).filter((p) => p.id !== me.id)
+  const sharedNames = others.filter((p) => viewers.has(p.id)).map((p) => p.name)
 
   function edit(i?: Item) {
     setErr('')
@@ -164,11 +190,35 @@ export default function Child({ me }: { me: Profile }) {
         <div className="hero-row">
           <div className="avatar" aria-hidden="true">{me.display_name.slice(0, 1).toUpperCase()}</div>
           <div>
-            <h1>{me.display_name}'s Wish List</h1>
+            <h1>{owner ? 'My Wish List' : `${me.display_name}'s Wish List`}</h1>
             <p>{items === null ? 'Loading…' : count === 0 ? 'Nothing here yet. Add your first wish!' : `${count} ${count === 1 ? 'wish' : 'wishes'} on your list`}</p>
           </div>
         </div>
       </section>
+
+      {owner && (
+        <section className="share-panel" aria-label="Who can see your list">
+          <button className="share-head" aria-expanded={shareOpen} onClick={() => setShareOpen((o) => !o)}>
+            <Users size={20} />
+            <span>
+              <strong>Who can see your list</strong>
+              <small>{sharedNames.length ? sharedNames.join(', ') : 'Only you. Everyone else sees just the kids\' lists.'}</small>
+            </span>
+            <span className="share-edit">{shareOpen ? 'Done' : 'Change'}</span>
+          </button>
+          {shareOpen && <>
+            <p className="muted tiny">People you pick can see your wishes and mark them bought. You never see what was bought. Everyone else only sees the kids' lists.</p>
+            <div className="share-people">
+              {others.map((p) => (
+                <button key={p.id} className={`share-person${viewers.has(p.id) ? ' on' : ''}`} aria-pressed={viewers.has(p.id)} disabled={shareBusy === p.id} onClick={() => toggleViewer(p)}>
+                  <span className="share-check" aria-hidden="true">{viewers.has(p.id) && <Check size={14} />}</span>{p.name}
+                </button>
+              ))}
+              {others.length === 0 && <p className="muted tiny">Add people in the People tab first.</p>}
+            </div>
+          </>}
+        </section>
+      )}
 
       {!editing && <Banner err={err} />}
 
@@ -197,7 +247,7 @@ export default function Child({ me }: { me: Profile }) {
         <div className="empty">
           <div className="empty-art"><Sparkle size={30} /></div>
           <h3>Your list is empty</h3>
-          <p>Tap <strong>Add a wish</strong> to tell Santa what you'd love this year.</p>
+          <p>{owner ? <>Tap <strong>Add a wish</strong> to start your list. Only the people you pick above can see it.</> : <>Tap <strong>Add a wish</strong> to tell Santa what you'd love this year.</>}</p>
         </div>
       )}
 
